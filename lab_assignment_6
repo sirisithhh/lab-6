@@ -1,0 +1,130 @@
+import numpy as np
+import os
+from PIL import Image
+import matplotlib.pyplot as plt
+from sklearn.tree import DecisionTreeClassifier, plot_tree
+from sklearn.decomposition import PCA
+
+
+# Backup original os.listdir
+original_listdir = os.listdir
+
+# Patch: filter for .jpg, .png, and .jpeg files only
+def patched_listdir(path):
+    files = original_listdir(path)
+    return [f for f in files if f.lower().endswith(('.jpg', '.png', '.jpeg'))]
+
+# Monkey patch
+os.listdir = patched_listdir
+
+print('Added .jpeg support—your code will now load jpeg files')
+
+CLASS1_PATH = r'C:\Users\Thirshith\Desktop\Dataset\n01704323'
+CLASS2_PATH = r'C:\Users\Thirshith\Desktop\Dataset\n01532829'
+
+def load_dataset(path1, path2, max_imgs=30):
+    X, y = [], []
+    for label, folder in enumerate([path1, path2]):
+        files = [f for f in os.listdir(folder) if f.lower().endswith(('.jpg', '.jpeg', '.png'))][:max_imgs]
+
+        for fname in files:
+            img = Image.open(os.path.join(folder, fname)).convert('L').resize((32, 32))
+            feat = np.array(img).flatten().mean()
+            X.append([feat])
+            y.append(label)
+            print(f'Loaded samples: {len(X)}, Labels: {len(y)}')
+    return np.array(X), np.array(y)
+
+def load_dataset_2features(path1, path2, max_imgs=30):
+    X, y = [], []
+    for label, folder in enumerate([path1, path2]):
+        files = [f for f in os.listdir(folder) if f.lower().endswith(('.jpg', '.jpeg', '.png'))][:max_imgs]
+        for fname in files:
+            img = Image.open(os.path.join(folder, fname)).convert('L').resize((32, 32))
+            arr = np.array(img).flatten()
+            X.append([arr.mean(), arr.std()])
+            y.append(label)
+            print(f'Loaded samples: {len(X)}, Labels: {len(y)}')
+    return np.array(X), np.array(y)
+
+
+
+def entropy(y):
+    vals, counts = np.unique(y, return_counts=True)
+    probs = counts / counts.sum()
+    return -np.sum(probs * np.log2(probs + 1e-9))
+
+def gini(y):
+    vals, counts = np.unique(y, return_counts=True)
+    probs = counts / counts.sum()
+    return 1 - np.sum(probs ** 2)
+
+def bin_data(X, bins=4):
+    bins_edges = np.histogram_bin_edges(X.flatten(), bins=bins)
+    return np.digitize(X, bins_edges[:-1]).flatten()
+
+def info_gain(y, binned_x):
+    parent_ent = entropy(y)
+    vals = np.unique(binned_x)
+    weighted_ent = 0
+    for v in vals:
+        y_sub = y[binned_x == v]
+        weighted_ent += (len(y_sub)/len(y)) * entropy(y_sub)
+    return parent_ent - weighted_ent
+
+def build_simple_tree(X, y):
+    if len(X.shape) == 1: X = X.reshape(-1, 1)
+    best_gain = -1
+    root_idx = 0
+    for i in range(X.shape[1]):
+        binned = bin_data(X[:, i])
+        gain = info_gain(y, binned)
+        if gain > best_gain:
+            best_gain, root_idx = gain, i
+    tree = DecisionTreeClassifier(max_depth=2)
+    tree.fit(X[:, [root_idx]], y)
+    return tree, root_idx
+
+def plot_tree_simple(tree, feature_idx):
+    plt.figure(figsize=(8, 4))
+    plot_tree(tree, feature_names=[f'f{feature_idx}'], filled=True, fontsize=8)
+    plt.show()
+
+def decision_boundary_2d(X, y):
+    if X.shape[1] > 2:
+        pca = PCA(n_components=2)
+        X_reduced = pca.fit_transform(X)
+    else:
+        X_reduced = X
+    tree = DecisionTreeClassifier(max_depth=3)
+    tree.fit(X_reduced, y)
+    x_min, x_max = X_reduced[:, 0].min() - 0.5, X_reduced[:, 0].max() + 0.5
+    y_min, y_max = X_reduced[:, 1].min() - 0.5, X_reduced[:, 1].max() + 0.5
+    xx, yy = np.meshgrid(np.linspace(x_min, x_max, 200),
+                         np.linspace(y_min, y_max, 200))
+    Z = tree.predict(np.c_[xx.ravel(), yy.ravel()]).reshape(xx.shape)
+    plt.contourf(xx, yy, Z, alpha=0.3)
+    plt.scatter(X_reduced[:, 0], X_reduced[:, 1], c=y, edgecolors='k')
+    plt.xlabel('Feature 1')
+    plt.ylabel('Feature 2')
+    plt.title('Decision Boundary (A7)')
+    plt.show()
+
+# --- Main Section ---
+
+X, y = load_dataset(CLASS1_PATH, CLASS2_PATH)
+print('A1. Entropy:', entropy(y))
+print('A2. Gini index:', gini(y))
+
+binned = bin_data(X)
+print('A3–A4. Information Gain:', info_gain(y, binned.flatten()))
+
+model, feature_idx = build_simple_tree(X, y)
+print(f'A5. Root feature index chosen: {feature_idx}')
+
+print('A6. Plotting tree for root feature...')
+plot_tree_simple(model, feature_idx)
+
+print('A7. Plotting decision boundary (2D features)...')
+X2, y2 = load_dataset_2features(CLASS1_PATH, CLASS2_PATH)
+decision_boundary_2d(X2, y2)
